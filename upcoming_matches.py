@@ -15,7 +15,8 @@ def pull_upcoming_matches(date_from: str, date_to: str) -> list:
 
 	headers = {"X-Auth-Token": FOOTBALL_DATA_API_KEY}
 
-	response = requests.get(url=f"http://api.football-data.org/v4/competitions/CL/matches?dateFrom={date_from}&dateTo={date_to}", headers=headers)
+	response = requests.get(url=f"https://api.football-data.org/v4/competitions/CL/matches?dateFrom={date_from}&dateTo={date_to}", headers=headers, timeout=10)
+	response.raise_for_status()
 	response = response.json()
 
 	matches = []
@@ -24,8 +25,11 @@ def pull_upcoming_matches(date_from: str, date_to: str) -> list:
 		match_data = {
 			"api_id": match["id"],
 			"kickoff_time": match["utcDate"],
-			"team_1": match["homeTeam"]["name"],
-			"team_2": match["awayTeam"]["name"]
+			"status": match["status"],
+			"home_team": match["homeTeam"]["name"],
+			"away_team": match["awayTeam"]["name"],
+			"home_score": match["score"]["fullTime"]["home"],
+			"away_score": match["score"]["fullTime"]["away"],
 		}
 
 		matches.append(match_data)
@@ -35,44 +39,28 @@ def pull_upcoming_matches(date_from: str, date_to: str) -> list:
 def insert_upcoming_matches_into_database() -> None:
 
 	# Pulls matches for the next 3 days
-	matches = pull_upcoming_matches(date.today(), date.today() + timedelta(days=3))
+	matches = pull_upcoming_matches(date.today(), date.today() + timedelta(days=25))
 
 	if (len(matches) == 0):
 		return
 
-	# Check for duplicates
-	api_ids = []
-
-	for match in matches:
-		api_ids.append(match["api_id"])
-
-	with get_conn() as conn:
-		duplicates = conn.execute(
-			"SELECT api_id FROM matches WHERE api_id = ANY(%s)",
-			(api_ids,)
-		).fetchall()
-
-		duplicates = [row["api_id"] for row in duplicates]
-
 	# Insert matches
-	for match in matches:
+	with get_conn() as conn:
+		for match in matches:
+				conn.execute(
+					"INSERT INTO matches (api_id, kickoff_time, status, home_team, away_team, home_score, away_score) VALUES (%(api_id)s, %(kickoff_time)s, %(status)s, %(home_team)s, %(away_team)s, %(home_score)s, %(away_score)s) ON CONFLICT (api_id) DO UPDATE SET kickoff_time = EXCLUDED.kickoff_time, status = EXCLUDED.status, home_score = EXCLUDED.home_score, away_score = EXCLUDED.away_score;",
+					{
+						"api_id": match["api_id"],
+						"kickoff_time": match["kickoff_time"],
+						"status": match["status"],
+						"home_team": match["home_team"],
+						"away_team": match["away_team"],
+						"home_score": match["home_score"],
+						"away_score": match["away_score"]
+					}
+				)
 
-		# Not inserting duplicates
-		if match["api_id"] in duplicates:
-			continue
-
-		with get_conn() as conn:
-			conn.execute(
-				"INSERT INTO matches (api_id, kickoff_time, team_1, team_2) VALUES (%(api_id)s, %(kickoff_time)s, %(team_1)s, %(team_2)s) RETURNING *",
-				{
-					"api_id": match["api_id"],
-					"kickoff_time": match["kickoff_time"],
-					"team_1": match["team_1"],
-					"team_2": match["team_2"]
-				}
-			)
-
-			conn.commit()
+		conn.commit()
 
 	return
 
