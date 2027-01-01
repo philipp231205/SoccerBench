@@ -11,7 +11,7 @@ import psycopg
 
 FOOTBALL_DATA_API_KEY = os.getenv("FOOTBALL_DATA_API_KEY")
 
-def pull_upcoming_matches(date_from: str, date_to: str) -> list:
+def pull_matches(date_from: str, date_to: str) -> list:
 
 	headers = {"X-Auth-Token": FOOTBALL_DATA_API_KEY}
 
@@ -36,10 +36,10 @@ def pull_upcoming_matches(date_from: str, date_to: str) -> list:
 
 	return matches
 
-def insert_upcoming_matches_into_database() -> None:
+def sync_matches() -> None:
 
 	# Pulls matches for the next 3 days
-	matches = pull_upcoming_matches(date.today(), date.today() + timedelta(days=25))
+	matches = pull_matches(date.today(), date.today() + timedelta(days=3))
 
 	if (len(matches) == 0):
 		return
@@ -49,15 +49,7 @@ def insert_upcoming_matches_into_database() -> None:
 		for match in matches:
 				conn.execute(
 					"INSERT INTO matches (api_id, kickoff_time, status, home_team, away_team, home_score, away_score) VALUES (%(api_id)s, %(kickoff_time)s, %(status)s, %(home_team)s, %(away_team)s, %(home_score)s, %(away_score)s) ON CONFLICT (api_id) DO UPDATE SET kickoff_time = EXCLUDED.kickoff_time, status = EXCLUDED.status, home_score = EXCLUDED.home_score, away_score = EXCLUDED.away_score;",
-					{
-						"api_id": match["api_id"],
-						"kickoff_time": match["kickoff_time"],
-						"status": match["status"],
-						"home_team": match["home_team"],
-						"away_team": match["away_team"],
-						"home_score": match["home_score"],
-						"away_score": match["away_score"]
-					}
+					match
 				)
 
 		conn.commit()
@@ -65,4 +57,4 @@ def insert_upcoming_matches_into_database() -> None:
 	return
 
 if __name__ == "__main__":
-	insert_upcoming_matches_into_database()
+	sync_matches()
