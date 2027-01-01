@@ -38,8 +38,8 @@ def pull_matches(date_from: str, date_to: str) -> list:
 
 def sync_matches() -> None:
 
-	# Pulls matches for the next 3 days
-	matches = pull_matches(date.today(), date.today() + timedelta(days=3))
+	# Pulls matches for the past and coming 3 days
+	matches = pull_matches(date.today() - timedelta(days=3), date.today() + timedelta(days=3))
 
 	if (len(matches) == 0):
 		return
